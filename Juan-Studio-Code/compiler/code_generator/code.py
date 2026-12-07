@@ -1,3 +1,8 @@
+# Fixed-point representation used for `float` values on the Tiny Machine.
+# The TM is integer-only, so a float x is stored as round(x * FLOAT_SCALE).
+FLOAT_SCALE = 10000
+
+
 class TMCodeEmitter:
     """
     Code emitting utilities for the Tiny Machine (TM) architecture.

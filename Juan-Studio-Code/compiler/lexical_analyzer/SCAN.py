@@ -27,7 +27,7 @@ class SCANNER():
         
         try:
             # Attempt to read the file using UTF-8 as primary encoding
-            with open(file_path, 'r', encoding='utf-8') as file:
+            with open(file_path, 'r', encoding='utf-8-sig') as file:
                 self.source = file.read()
         except UnicodeDecodeError:
             # Fallback to Latin-1 if UTF-8 fails
