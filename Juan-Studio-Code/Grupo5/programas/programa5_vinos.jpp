@@ -1,0 +1,61 @@
+﻿// Programa 5 - Estructura REPETITIVA anidada: produccion de vino
+// Entrada : N (anios) y, por cada anio, los litros de los 5 tipos de vino.
+// No hay arreglos/matrices: se usan acumuladores escalares t1..t5 y un
+// ciclo interno sobre el tipo de vino (j = 1..5).
+// Orden de salida:
+//   b) por cada anio: total de litros del anio                (N valores)
+//   a) total de cada tipo de vino t1..t5                      (5 valores)
+//   c) anio con mayor produccion del tipo 2, y esos litros    (2 valores)
+//   d) primer anio sin produccion del tipo 3 (si existe)      (0 o 1 valor)
+main {
+    int n, anio, j, v, total_anio;
+    int t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0;
+    int max2 = 0 - 1;
+    int anio_max2 = 0;
+    int anio_sin3 = 0;
+
+    cin >> n;
+    anio = 1;
+
+    while (anio <= n) {
+        total_anio = 0;
+        j = 1;
+        while (j <= 5) {
+            cin >> v;
+            total_anio = total_anio + v;
+
+            if (j == 1) { t1 = t1 + v; }
+            if (j == 2) {
+                t2 = t2 + v;
+                if (v > max2) {
+                    max2 = v;
+                    anio_max2 = anio;
+                }
+            }
+            if (j == 3) {
+                t3 = t3 + v;
+                if (v == 0 && anio_sin3 == 0) {
+                    anio_sin3 = anio;
+                }
+            }
+            if (j == 4) { t4 = t4 + v; }
+            if (j == 5) { t5 = t5 + v; }
+
+            j++;
+        }
+        cout << "Total anio: " << total_anio;
+        anio++;
+    }
+
+    cout << "Total tipo 1: " << t1;
+    cout << "Total tipo 2: " << t2;
+    cout << "Total tipo 3: " << t3;
+    cout << "Total tipo 4: " << t4;
+    cout << "Total tipo 5: " << t5;
+    cout << "Anio max tipo 2: " << anio_max2;
+    cout << "Litros max tipo 2: " << max2;
+
+    if (anio_sin3 > 0) {
+        cout << "Anio sin tipo 3: " << anio_sin3;
+    }
+}

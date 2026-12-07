@@ -1,0 +1,17 @@
+// Programa 1 - Estructura SECUENCIAL: area y volumen de un cilindro
+// Entrada : radio, altura (reales)
+// Salida  : area (2*pi*r*h), luego volumen (pi*r^2*h)
+main {
+    float radio, altura;
+    float pi = 3.14159;
+    float volumen, area;
+
+    cin >> radio;
+    cin >> altura;
+
+    volumen = pi * radio ^ 2 * altura;
+    area = 2 * pi * radio * altura;
+
+    cout << "Area: " << area;
+    cout << "Volumen: " << volumen;
+}
