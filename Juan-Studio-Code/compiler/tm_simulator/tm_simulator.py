@@ -37,7 +37,11 @@ class TMSimulator:
     PC_REG = 7
     DEFAULT_MAX_STEPS = 500_000
 
-    RO_OPS = frozenset({"HALT", "IN", "OUT", "ADD", "SUB", "MUL", "DIV"})
+    # Fixed-point scale for float values (must match code_generator.code.FLOAT_SCALE).
+    FLOAT_SCALE = 10000
+
+    # INF / OUTF are float-aware variants of IN / OUT (value stored scaled by FLOAT_SCALE).
+    RO_OPS = frozenset({"HALT", "IN", "OUT", "INF", "OUTF", "ADD", "SUB", "MUL", "DIV"})
     RM_OPS = frozenset({"LD", "ST"})
     RA_OPS = frozenset({"LDA", "LDC", "JLT", "JLE", "JGT", "JGE", "JEQ", "JNE"})
     ALL_OPS = RO_OPS | RM_OPS | RA_OPS
@@ -139,6 +143,31 @@ class TMSimulator:
                 except ValueError:
                     print(f"Illegal integer value '{cleaned}', please try again.", flush=True)
 
+    @classmethod
+    def _to_fixed(cls, value) -> int:
+        from decimal import Decimal
+        return int((Decimal(str(value).strip()) * cls.FLOAT_SCALE).to_integral_value())
+
+    def _read_float_value(self, input_callback: Optional[Callable[[], int]] = None) -> int:
+        """Reads a real number for the INF instruction and returns it as fixed-point."""
+        if input_callback is not None:
+            return self._to_fixed(input_callback())
+
+        while True:
+            print("Enter value for INF instruction: ", end="", flush=True)
+            raw_line = sys.stdin.readline()
+            if raw_line == "":
+                raise EOFError("End of input reached while waiting for INF instruction.")
+
+            cleaned = raw_line.strip()
+            if not sys.stdin.isatty():
+                print(cleaned, flush=True)
+
+            try:
+                return self._to_fixed(cleaned)
+            except Exception:
+                print(f"Illegal real value '{cleaned}', please try again.", flush=True)
+
     def step_tm(
         self,
         input_callback: Optional[Callable[[], int]] = None,
@@ -168,6 +197,15 @@ class TMSimulator:
 
         if op == "IN":
             self.reg[r] = self._read_input_value(input_callback)
+        elif op == "INF":
+            self.reg[r] = self._read_float_value(input_callback)
+        elif op == "OUTF":
+            val = round(self.reg[r] / self.FLOAT_SCALE, 4)
+            self.outputs.append(val)
+            if output_callback is not None:
+                output_callback(val)
+            else:
+                print(f"OUT instruction prints: {val}", flush=True)
         elif op == "OUT":
             val = self.reg[r]
             self.outputs.append(val)

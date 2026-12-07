@@ -1,0 +1,49 @@
+﻿// Programa 3 - Estructura SELECTIVA MULTIPLE / ANIDADA: facultades menores
+// Convencion de carrera (el lenguaje no tiene strings como dato):
+//   1 = Economia   2 = Computacion   3 = Administracion   4 = Contabilidad
+// Reglas:
+//   Economia       : semestre >= 6 y promedio >= 8.8
+//   Computacion    : semestre >  6 y promedio >  8.5
+//   Administracion : semestre >  5 y promedio >  8.5
+//   Contabilidad   : semestre >  5 y promedio >  8.5
+// Salida si es aceptado: matricula, carrera, 1   (si no, no imprime nada)
+main {
+    int matricula, carrera, semestre;
+    float promedio;
+    int aceptado = 0;
+
+    cin >> matricula;
+    cin >> carrera;
+    cin >> semestre;
+    cin >> promedio;
+
+    if (carrera == 1) {
+        if (semestre >= 6 && promedio >= 8.8) {
+            aceptado = 1;
+        }
+    } else {
+        if (carrera == 2) {
+            if (semestre > 6 && promedio > 8.5) {
+                aceptado = 1;
+            }
+        } else {
+            if (carrera == 3) {
+                if (semestre > 5 && promedio > 8.5) {
+                    aceptado = 1;
+                }
+            } else {
+                if (carrera == 4) {
+                    if (semestre > 5 && promedio > 8.5) {
+                        aceptado = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    if (aceptado == 1) {
+        cout << "Matricula: " << matricula;
+        cout << "Carrera: " << carrera;
+        cout << "Aceptado: " << aceptado;
+    }
+}

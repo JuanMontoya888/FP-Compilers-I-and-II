@@ -1,5 +1,6 @@
 import os
-from .code import TMCodeEmitter
+from decimal import Decimal
+from .code import TMCodeEmitter, FLOAT_SCALE
 
 
 class TMCodeGenerator:
@@ -49,6 +50,17 @@ class TMCodeGenerator:
         self.emitter = TMCodeEmitter(trace_code=trace_code)
         self.tmpOffset = 0
         self._var_offsets = {}
+
+    SCRATCH = 2  # free TM register used for fixed-point scaling
+
+    def _dtype(self, node) -> str:
+        """Static type annotated by the semantic analyzer (defaults to int)."""
+        return getattr(node, "dtype", None) or "int"
+
+    def _emit_int_to_float(self):
+        """ac = ac * FLOAT_SCALE (implicit int -> float conversion)."""
+        self.emitter.emitRM("LDC", self.SCRATCH, FLOAT_SCALE, 0, "float: load scale")
+        self.emitter.emitRO("MUL", self.emitter.ac, self.emitter.ac, self.SCRATCH, "float: int -> fixed-point")
 
     def _get_kind(self, node) -> str:
         """Reads immutable node_kind, ignoring visual annotations on node.name."""
@@ -163,7 +175,9 @@ class TMCodeGenerator:
             self.emitter.emitComment("-> assign")
             exp_node = node.children[1] if len(node.children) > 1 else (node.children[0] if node.children else None)
             if exp_node is not None:
-                self.gen_exp(exp_node)
+                exp_type = self.gen_exp(exp_node)
+                if self._dtype(node) == "float" and exp_type == "int":
+                    self._emit_int_to_float()
             offset = self._get_tm_offset(node)
             var_name = getattr(node, "var_name", None) or getattr(node, "raw_value", "")
             self.emitter.emitRM("ST", ac, offset, gp, f"assign: store value into {var_name}")
@@ -178,7 +192,8 @@ class TMCodeGenerator:
             ro_op = "ADD" if op_str == "++" else "SUB"
 
             self.emitter.emitRM("LD", ac, offset, gp, f"unary: load {var_name}")
-            self.emitter.emitRM("LDC", ac1, 1, 0, "unary: load constant 1")
+            step = FLOAT_SCALE if self._dtype(node) == "float" else 1
+            self.emitter.emitRM("LDC", ac1, step, 0, "unary: load constant 1")
             self.emitter.emitRO(ro_op, ac, ac, ac1, f"unary: {var_name}{op_str}")
             self.emitter.emitRM("ST", ac, offset, gp, f"unary: store {var_name}")
             self.emitter.emitComment("<- unary op")
@@ -186,7 +201,10 @@ class TMCodeGenerator:
         elif kind == "Input (cin)":
             offset = self._get_tm_offset(node)
             var_name = getattr(node, "var_name", None) or getattr(node, "raw_value", "")
-            self.emitter.emitRO("IN", ac, 0, 0, f"read integer value for {var_name}")
+            if self._dtype(node) == "float":
+                self.emitter.emitRO("INF", ac, 0, 0, f"read float value for {var_name}")
+            else:
+                self.emitter.emitRO("IN", ac, 0, 0, f"read integer value for {var_name}")
             self.emitter.emitRM("ST", ac, offset, gp, f"read: store value in {var_name}")
 
         elif kind in ("Output (cout)", "Multiple Output"):
@@ -273,13 +291,22 @@ class TMCodeGenerator:
             self.emitter.emitComment(f"cout string: {raw_val}")
             return
 
-        self.gen_exp(node)
-        self.emitter.emitRO("OUT", self.emitter.ac, 0, 0, "write ac")
+        exp_type = self.gen_exp(node)
+        if exp_type == "float":
+            self.emitter.emitRO("OUTF", self.emitter.ac, 0, 0, "write ac (float)")
+        else:
+            self.emitter.emitRO("OUT", self.emitter.ac, 0, 0, "write ac")
+
+    LOGICAL_OPS = frozenset({"&&", "||"})
 
     def gen_exp(self, node):
-        """Generates TM instructions for expressions in post-order, leaving result in ac."""
+        """
+        Generates TM instructions for expressions in post-order, leaving the result in ac.
+        Returns the static type of the value left in ac ("int" | "float" | "bool").
+        Floats are fixed-point integers scaled by FLOAT_SCALE.
+        """
         if not node:
-            return
+            return "int"
 
         kind = self._get_kind(node)
         ac = self.emitter.ac
@@ -293,11 +320,12 @@ class TMCodeGenerator:
             if raw_val is None:
                 raw_val = node.value
             raw_str = str(raw_val)
-            try:
-                int_val = int(raw_str)
-            except ValueError:
-                int_val = int(float(raw_str))
-            self.emitter.emitRM("LDC", ac, int_val, 0, f"load const {raw_str}")
+            if "." in raw_str:
+                int_val = int((Decimal(raw_str) * FLOAT_SCALE).to_integral_value())
+                self.emitter.emitRM("LDC", ac, int_val, 0, f"load const {raw_str} (fixed-point)")
+                return "float"
+            self.emitter.emitRM("LDC", ac, int(raw_str), 0, f"load const {raw_str}")
+            return "int"
 
         elif kind == "Boolean Literal":
             raw_val = getattr(node, "raw_value", None)
@@ -305,11 +333,13 @@ class TMCodeGenerator:
                 raw_val = node.value
             int_val = 1 if str(raw_val).strip().lower() == "true" else 0
             self.emitter.emitRM("LDC", ac, int_val, 0, f"load bool {raw_val}")
+            return "bool"
 
         elif kind == "Identifier":
             offset = self._get_tm_offset(node)
             var_name = getattr(node, "var_name", None) or getattr(node, "raw_value", "")
             self.emitter.emitRM("LD", ac, offset, gp, f"load id {var_name}")
+            return self._dtype(node)
 
         elif kind == "Logical NOT":
             self.emitter.emitComment("-> not")
@@ -320,30 +350,65 @@ class TMCodeGenerator:
             self.emitter.emitRM("LDA", pc, 1, pc, "not: unconditional jmp")
             self.emitter.emitRM("LDC", ac, 1, 0, "not: true case")
             self.emitter.emitComment("<- not")
+            return "bool"
 
         elif kind in self.BINARY_EXP_KINDS:
             if len(node.children) < 2:
-                return
+                return "int"
+
+            op = getattr(node, "op", None) or getattr(node, "raw_value", None) or node.value
+            left, right = node.children[0], node.children[1]
+            left_type = self._dtype(left)
+            right_type = self._dtype(right)
+
+            if op in self.LOGICAL_OPS:
+                convert_left = convert_right = False
+                is_float = False
+            elif op == "^":
+                # Exponent is always an integer count; only the base carries the scale.
+                is_float = left_type == "float"
+                convert_left = convert_right = False
+            else:
+                is_float = "float" in (left_type, right_type)
+                convert_left = is_float and left_type != "float"
+                convert_right = is_float and right_type != "float"
 
             self.emitter.emitComment("-> Op")
             # Evaluate left operand into ac and push onto temp stack (mp)
-            self.gen_exp(node.children[0])
+            self.gen_exp(left)
+            if convert_left:
+                self._emit_int_to_float()
             self.emitter.emitRM("ST", ac, self.tmpOffset, mp, "op: push left")
             self.tmpOffset -= 1
 
             # Evaluate right operand into ac
-            self.gen_exp(node.children[1])
+            self.gen_exp(right)
+            if convert_right:
+                self._emit_int_to_float()
+            if op == "^" and right_type == "float":
+                self.emitter.emitRM("LDC", self.SCRATCH, FLOAT_SCALE, 0, "pow: float exponent -> int")
+                self.emitter.emitRO("DIV", ac, ac, self.SCRATCH, "pow: truncate exponent")
 
             # Pop left operand into ac1
             self.tmpOffset += 1
             self.emitter.emitRM("LD", ac1, self.tmpOffset, mp, "op: load left")
 
-            op = getattr(node, "op", None) or getattr(node, "raw_value", None) or node.value
-            self._emit_binary_op(op)
+            self._emit_binary_op(op, is_float)
             self.emitter.emitComment("<- Op")
 
-    def _emit_binary_op(self, op: str):
-        """Emits TM instructions for a binary operator with left in ac1 and right in ac."""
+            if op == "^" and self._dtype(node) == "float" and not is_float:
+                self._emit_int_to_float()
+            if op in self.LOGICAL_OPS or op in self.RELATIONAL_JUMPS:
+                return "bool"
+            return "float" if (is_float or self._dtype(node) == "float") else "int"
+
+        return self._dtype(node)
+
+    def _emit_binary_op(self, op: str, is_float: bool = False):
+        """
+        Emits TM instructions for a binary operator with left in ac1 and right in ac.
+        When is_float is True both operands are fixed-point (scaled by FLOAT_SCALE).
+        """
         ac = self.emitter.ac
         ac1 = self.emitter.ac1
         mp = self.emitter.mp
@@ -355,6 +420,20 @@ class TMCodeGenerator:
             "*": "MUL",
             "/": "DIV",
         }
+        if is_float and op == "*":
+            # (a*S * b*S) / S
+            self.emitter.emitRO("MUL", ac, ac1, ac, "float op *")
+            self.emitter.emitRM("LDC", self.SCRATCH, FLOAT_SCALE, 0, "float: load scale")
+            self.emitter.emitRO("DIV", ac, ac, self.SCRATCH, "float: rescale product")
+            return
+
+        if is_float and op == "/":
+            # (a*S * S) / (b*S)
+            self.emitter.emitRM("LDC", self.SCRATCH, FLOAT_SCALE, 0, "float: load scale")
+            self.emitter.emitRO("MUL", ac1, ac1, self.SCRATCH, "float: prescale dividend")
+            self.emitter.emitRO("DIV", ac, ac1, ac, "float op /")
+            return
+
         if op in arith_map:
             self.emitter.emitRO(arith_map[op], ac, ac1, ac, f"op {op}")
             return
@@ -368,7 +447,7 @@ class TMCodeGenerator:
             return
 
         if op == "^":
-            self._emit_power_loop()
+            self._emit_power_loop(is_float)
             return
 
         if op in self.RELATIONAL_JUMPS:
@@ -394,7 +473,7 @@ class TMCodeGenerator:
             self.emitter.emitRM("LDA", pc, 1, pc, "||: unconditional jmp")
             self.emitter.emitRM("LDC", ac, 1, 0, "||: true case")
 
-    def _emit_power_loop(self):
+    def _emit_power_loop(self, is_float: bool = False):
         """Emits an iterative multiplication loop for base (ac1) ^ exp (ac) into ac."""
         ac = self.emitter.ac
         ac1 = self.emitter.ac1
@@ -407,7 +486,7 @@ class TMCodeGenerator:
 
         self.emitter.emitRM("ST", ac1, slot_base, mp, "pow: save base")
         self.emitter.emitRM("ST", ac, slot_exp, mp, "pow: save exponent")
-        self.emitter.emitRM("LDC", ac, 1, 0, "pow: init result = 1")
+        self.emitter.emitRM("LDC", ac, FLOAT_SCALE if is_float else 1, 0, "pow: init result = 1")
         self.emitter.emitRM("ST", ac, slot_res, mp, "pow: store result")
 
         loop_start = self.emitter.emitSkip(0)
@@ -418,6 +497,9 @@ class TMCodeGenerator:
         self.emitter.emitRM("LD", ac, slot_res, mp, "pow: load result")
         self.emitter.emitRM("LD", ac1, slot_base, mp, "pow: load base")
         self.emitter.emitRO("MUL", ac, ac, ac1, "pow: result *= base")
+        if is_float:
+            self.emitter.emitRM("LDC", self.SCRATCH, FLOAT_SCALE, 0, "pow: load scale")
+            self.emitter.emitRO("DIV", ac, ac, self.SCRATCH, "pow: rescale product")
         self.emitter.emitRM("ST", ac, slot_res, mp, "pow: update result")
 
         self.emitter.emitRM("LD", ac, slot_exp, mp, "pow: load exponent")

@@ -81,7 +81,7 @@ class CompilerPipeline:
         if source_code_or_path and os.path.isfile(source_code_or_path):
             file_path = source_code_or_path
             try:
-                with open(file_path, "r", encoding="utf-8") as f:
+                with open(file_path, "r", encoding="utf-8-sig") as f:
                     source_code = f.read()
             except UnicodeDecodeError:
                 with open(file_path, "r", encoding="latin-1") as f:

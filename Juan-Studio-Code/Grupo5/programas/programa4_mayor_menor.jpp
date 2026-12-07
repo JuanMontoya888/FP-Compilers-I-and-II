@@ -1,0 +1,29 @@
+﻿// Programa 4 - Estructura REPETITIVA: mayor y menor de N enteros
+// Entrada : N, seguido de N enteros
+// Salida  : mayor, luego menor   (si N <= 0 no imprime nada)
+main {
+    int n, x, mayor, menor;
+    int i = 1;
+
+    cin >> n;
+
+    if (n > 0) {
+        cin >> x;
+        mayor = x;
+        menor = x;
+
+        while (i < n) {
+            cin >> x;
+            if (x > mayor) {
+                mayor = x;
+            }
+            if (x < menor) {
+                menor = x;
+            }
+            i++;
+        }
+
+        cout << "Mayor: " << mayor;
+        cout << "Menor: " << menor;
+    }
+}

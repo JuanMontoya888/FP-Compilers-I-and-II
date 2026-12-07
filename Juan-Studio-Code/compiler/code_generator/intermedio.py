@@ -35,17 +35,37 @@ class IntermediateCodeGenerator:
         self.temp_counter = 0
         self.label_counter = 0
         self.instructions = []
+        self.reserved_names = set()
 
     def reset(self):
         """Resets temporary/label counters and clears emitted instructions."""
         self.temp_counter = 0
         self.label_counter = 0
         self.instructions = []
+        self.reserved_names = set()
+
+    def _collect_names(self, node):
+        """Collects every user identifier so generated temporaries never collide with them."""
+        if node is None:
+            return
+        name = getattr(node, "var_name", None)
+        if name:
+            self.reserved_names.add(str(name))
+        if self._get_kind(node) == "Identifier":
+            raw = getattr(node, "raw_value", None) or getattr(node, "value", None)
+            if raw:
+                self.reserved_names.add(str(raw))
+        for child in getattr(node, "children", []) or []:
+            self._collect_names(child)
 
     def new_temp(self) -> str:
-        """Allocates and returns a new sequential symbolic temporary (t1, t2, ...)."""
-        self.temp_counter += 1
-        return f"t{self.temp_counter}"
+        """Allocates a new sequential temporary (t1, t2, ...), skipping any name
+        already used by a program variable (e.g. a user variable called `t1`)."""
+        while True:
+            self.temp_counter += 1
+            name = f"t{self.temp_counter}"
+            if name not in self.reserved_names:
+                return name
 
     def new_label(self) -> str:
         """Allocates and returns a new sequential symbolic label (L1, L2, ...)."""
@@ -72,6 +92,7 @@ class IntermediateCodeGenerator:
         if not ast_root:
             return ""
 
+        self._collect_names(ast_root)
         self._gen_node(ast_root)
         code = "\n".join(self.instructions)
 
